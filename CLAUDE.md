@@ -23,11 +23,20 @@ pnpm exec turbo build --filter=docs
 pnpm exec turbo check-types --filter=@repo/ui
 ```
 
-Load the dataset into a local Postgres (order matters — schema first):
+Run the stack (Postgres loads `data/*.sql` automatically on first boot):
+
+```sh
+cp .env.example apps/web/.env.local   # add OPENROUTER_API_KEY
+docker compose up -d db               # or `up -d` for the whole stack
+pnpm dev
+```
+
+Loading the dataset by hand instead — order matters, schema first:
 
 ```sh
 psql -d market -v ON_ERROR_STOP=1 -f data/schema.sql
 psql -d market -v ON_ERROR_STOP=1 -f data/seed_data.sql
+psql -d market -v ON_ERROR_STOP=1 -f data/app_schema.sql
 ```
 
 **There is no test framework configured.** No test runner, config, or test files exist yet — adding one requires choosing and wiring it up (and adding a `test` task to `turbo.json`).
@@ -73,12 +82,18 @@ Note the interaction: `eslint-plugin-only-warn` downgrades every rule to a warni
 **Cadence** — an AI market analyst prototype for a fictional streaming-subscription
 market. Two halves:
 
-- **`apps/web`** — the Cadence chat UI (port 3000). An analyst answers questions and
-  every answer shows its work: elapsed time, step count, the generated SQL and the
-  rows it returned. Answers are composed of typed blocks, not prose — see
-  `AnswerBlock` in `apps/web/lib/types.ts` (text, metric grid, callout, finding card,
-  line/bar chart, bottom line). Demo content lives in `apps/web/lib/data.ts`; figures
-  there are real values lifted from the dataset, not invented.
+- **`apps/web`** — the Cadence chat UI (port 3000). The analyst writes its own SQL,
+  runs it, and composes the answer from the results. Every answer shows its work:
+  measured durations, the SQL, and the rows returned. Answers are typed blocks, not
+  prose — see `AnswerBlock` in `apps/web/lib/types.ts`.
+
+  Server code lives in `apps/web/lib/server/`:
+  `analyst.ts` (the two-pass loop: gather with tools, then compose),
+  `sources/` (the data-source registry),
+  `conversations.ts` (persistence),
+  `db.ts` (pooling + the read-only guard),
+  `llm.ts` (OpenRouter, OpenAI-compatible).
+  Routes: `app/api/chat` streams NDJSON; `app/api/conversations` lists and loads.
 - **`data/`** — a fully synthetic Postgres dataset (`schema.sql`, `seed_data.sql`,
   `data_dictionary.md`) covering ten invented services over Jan 2024 – Jun 2026.
   Verified to load on Postgres 15+.
@@ -101,6 +116,31 @@ a set of acceptance questions. Three traps are deliberate:
    revenue-per-subscriber into a wrong market-leading number.
 3. **Documented gaps.** An empty result may mean "not measured", not "no activity" —
    check `known_data_gaps`. Subscriber overlap is not modelled anywhere.
+
+### The analyst
+
+Two model calls per question: a tool loop that gathers evidence, then a composition
+pass that shapes it into blocks. Keep them separate — merging them makes the
+gathering step worse at deciding what to query next.
+
+**The security boundary is Postgres, not the app.** The analyst writes its own SQL,
+so `analyst_ro` is granted `SELECT` on market data and nothing else: writes and DDL
+fail as read-only violations, `app.*` is `permission denied` (a prompt-injected query
+cannot read chat history), and a 15s statement timeout applies at the role level. The
+validator in `db.ts` is defence in depth — never the only check. Do not hand the
+analyst a connection with wider privileges to "make a query work"; fix the query.
+
+**Adding a source** is two steps: a module in `lib/server/sources/` exporting a
+`SqlSource` or `DocumentSource`, then a line in `sources/index.ts`. Tool schemas, the
+source enum, and the prompt's schema context all derive from that array. Each SQL
+source supplies a *curated* schema description including its traps — an
+`information_schema` dump omits exactly the things that cause wrong answers. At three
+or more SQL sources, add a routing call before the loop; below three it costs more
+than it saves. Sources cannot be joined in SQL.
+
+**Failures must still persist.** A model or network error is caught around the
+analyst loop so the engine turn is written either way — letting it escape leaves a
+conversation with a user message and no reply.
 
 ### UI conventions
 

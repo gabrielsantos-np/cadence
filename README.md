@@ -12,20 +12,24 @@ The whole market is synthetic. Ten invented services, six genres, 30 months of
 data, and a set of analytical traps deliberately planted to test whether an
 analyst reasons carefully or just sounds confident.
 
-> **Status:** the UI is complete and runs against a fixed demo conversation in
-> `apps/web/lib/data.ts`. The figures shown there are real values lifted from the
-> dataset, but **the app does not query Postgres yet** — connecting the analyst
-> to live SQL is the next piece of work.
+> **Status:** working end to end. The analyst writes its own SQL, runs it against
+> Postgres, and composes the answer from what came back. Conversations persist.
+> You need an OpenRouter API key — see Quick start.
 
 ---
 
 ## Quick start
 
-Everything runs in Docker:
+Everything runs in Docker. The analyst needs a model, so add a key first:
 
 ```sh
+cp .env.example .env     # add OPENROUTER_API_KEY
 docker compose up -d --build
 ```
+
+The default model is `anthropic/claude-opus-5`; override with `OPENROUTER_MODEL`.
+Without a key the app still runs and serves stored conversations — new questions
+return a clear error rather than failing silently.
 
 | Service | URL | Credentials |
 |---|---|---|
@@ -48,8 +52,9 @@ For hot reload, run the app directly and leave the database in Docker:
 
 ```sh
 pnpm install
-docker compose up -d db      # optional — the UI does not query it yet
-pnpm dev                     # http://localhost:3000
+cp .env.example apps/web/.env.local   # then add your OPENROUTER_API_KEY
+docker compose up -d db               # the analyst queries this
+pnpm dev                              # http://localhost:3000
 ```
 
 Requires Node 18+ and pnpm 9. Stop the container first if it is holding port 3000.
@@ -72,10 +77,11 @@ There is no test framework configured yet.
 
 Every engine response has two halves.
 
-**The receipt.** A collapsible `Worked for 2m 28s · 9 steps` pill. Expand it and
-each step opens to show what actually ran — the generated SQL, the columns and
-rows returned, or the research notes searched. Nothing is asserted without a
-visible source.
+**The receipt.** A collapsible `Worked for … · N steps` pill. Expand it and each
+step opens to show what actually ran — the SQL the model wrote, its measured
+duration, the columns and rows it returned, or the notes it searched. Nothing is
+asserted without a visible source, because every figure in the answer came from
+one of those results.
 
 **The answer.** A list of typed blocks (`AnswerBlock` in `apps/web/lib/types.ts`),
 never free prose:
@@ -91,6 +97,64 @@ never free prose:
 Findings can be marked `setAside` — rendered muted, with the reason. A rejected
 hypothesis stays visible instead of quietly disappearing, which is usually the
 more useful signal.
+
+---
+
+## How it works
+
+```
+  question
+     │
+     ▼
+  /api/chat ── tool loop ──▶ run_sql(source, sql) ──▶ Postgres  (analyst_ro)
+     │                  └──▶ search_documents(…)  ──▶ research notes
+     │                            (repeat until the model has enough)
+     ▼
+  compose ──▶ typed AnswerBlock[] ──▶ streamed to the UI as NDJSON
+     │
+     ▼
+  persisted to app.conversation / app.message
+```
+
+Two model calls per question: a **tool loop** that gathers evidence, then a
+**composition pass** that shapes it into answer blocks. Splitting them keeps the
+gathering step focused on what to query next, rather than also deciding layout.
+
+### Security: the boundary is in the database
+
+The analyst writes its own SQL, so the limits are enforced by Postgres rather
+than by string inspection. `analyst_ro` can `SELECT` market data and nothing
+else — verified behaviour, not intent:
+
+| Attempt | Result |
+|---|---|
+| `SELECT` on market tables | ✅ allowed |
+| `DELETE FROM monthly_subscribers` | ❌ `cannot execute DELETE in a read-only transaction` |
+| `CREATE TABLE x(i int)` | ❌ `cannot execute CREATE TABLE in a read-only transaction` |
+| `SELECT FROM app.conversation` | ❌ `permission denied for schema app` |
+
+That last row matters: a prompt-injected query cannot read chat history. The
+validator in `lib/server/db.ts` (single statement, `SELECT`/`WITH` only) is
+defence in depth, not the guarantee. Queries also carry a 15-second statement
+timeout at the role level.
+
+### Adding a data source
+
+Sources live in `apps/web/lib/server/sources/`. Adding one is two steps: write a
+module exporting a `SqlSource` or `DocumentSource`, then list it in
+`sources/index.ts`. Tool schemas, the source enum the model chooses from, and
+the schema context in the system prompt are all derived from that array.
+
+Each SQL source brings its own connection and its own read-only role, and each
+supplies a **curated** schema description — the traps and caveats, not an
+`information_schema` dump. That curation is what separates a correct answer from
+a confident wrong one.
+
+Sources are separate databases, so a query cannot join across them; the model is
+told to reconcile cross-source evidence in its reasoning and to say when it has.
+At three or more SQL sources, add a routing call before the main loop so the
+prompt stops carrying every schema on every request — below three it costs more
+than it saves.
 
 ---
 
