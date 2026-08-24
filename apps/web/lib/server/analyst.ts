@@ -168,8 +168,10 @@ ${ANSWER_SCHEMA}
 export async function* runAnalyst(
   question: string,
   priorTurns: Array<{ role: "user" | "assistant"; content: string }> = [],
+  modelOverride?: string,
 ): AsyncGenerator<AnalystEvent> {
   const client = llm();
+  const model = modelOverride ?? MODEL;
   const messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
     { role: "system", content: buildSystemPrompt() },
     ...priorTurns,
@@ -181,7 +183,7 @@ export async function* runAnalyst(
 
   for (let turn = 0; turn < MAX_TURNS; turn++) {
     const completion = await client.chat.completions.create({
-      model: MODEL,
+      model,
       messages,
       tools: buildTools(),
       max_tokens: 4096,
@@ -295,7 +297,7 @@ export async function* runAnalyst(
   const composeStarted = Date.now();
   try {
     const composed = await client.chat.completions.create({
-      model: MODEL,
+      model,
       messages: [...messages, { role: "user", content: COMPOSE_PROMPT }],
       max_tokens: 8192,
       response_format: { type: "json_object" },
