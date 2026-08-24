@@ -19,9 +19,12 @@ services:
     ports:
       - "3000:3000"
     environment:
-      # The UI currently renders static data from apps/web/lib/data.ts and does
-      # not query Postgres yet. This is here so the wiring is one step away.
+      # Two connections, deliberately: the app owns conversation storage,
+      # the analyst gets a role that can only read market data.
       DATABASE_URL: postgres://postgres:postgres@db:5432/market
+      ANALYST_DATABASE_URL: postgres://analyst_ro:analyst_ro@db:5432/market
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-anthropic/claude-opus-5}
     depends_on:
       db:
         condition: service_healthy
@@ -40,6 +43,7 @@ services:
     volumes:
       - ./data/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
       - ./data/seed_data.sql:/docker-entrypoint-initdb.d/02-seed_data.sql:ro
+      - ./data/app_schema.sql:/docker-entrypoint-initdb.d/03-app_schema.sql:ro
       - db-data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d market"]
