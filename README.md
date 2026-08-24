@@ -27,9 +27,14 @@ cp .env.example .env     # add OPENROUTER_API_KEY
 docker compose up -d --build
 ```
 
-The default model is `anthropic/claude-opus-5`; override with `OPENROUTER_MODEL`.
 Without a key the app still runs and serves stored conversations — new questions
 return a clear error rather than failing silently.
+
+**Choosing a model.** The composer's picker sets the model for that question and
+defaults to Opus 5; the list lives in `apps/web/lib/models.ts`. `OPENROUTER_MODEL`
+sets the server-side default for requests that don't name one. The API accepts
+only ids from that list, so a client cannot forward an arbitrary model string to
+the provider.
 
 | Service | URL | Credentials |
 |---|---|---|
@@ -77,11 +82,15 @@ There is no test framework configured yet.
 
 Every engine response has two halves.
 
-**The receipt.** A collapsible `Worked for … · N steps` pill. Expand it and each
-step opens to show what actually ran — the SQL the model wrote, its measured
-duration, the columns and rows it returned, or the notes it searched. Nothing is
-asserted without a visible source, because every figure in the answer came from
-one of those results.
+**The receipt.** A collapsible `Worked for … · N steps` pill, counting up live
+while the run is in flight. Expand it and each step opens to show what actually
+ran — the SQL the model wrote, its measured duration, the columns and rows it
+returned, or the notes it searched. Nothing is asserted without a visible source,
+because every figure in the answer came from one of those results.
+
+The pill reports wall-clock time. Per-step durations are the query times, which
+are milliseconds — almost all of a run is model latency between tool calls, so
+the two are worth reading separately when something feels slow.
 
 **The answer.** A list of typed blocks (`AnswerBlock` in `apps/web/lib/types.ts`),
 never free prose:
@@ -208,18 +217,28 @@ evidence for each.
 
 ```
 apps/
-  web/                   the Cadence UI
-    app/                 Next.js App Router
+  web/
+    app/
+      api/chat/          streams the analyst run as NDJSON
+      api/conversations/ lists and loads stored conversations
     components/
       trace/             the receipt — SQL, search and note disclosures
       answer/            metric grid, callout, finding card, charts
-    lib/                 types, demo conversation, formatting
+    lib/
+      server/
+        analyst.ts       the two-pass loop: gather with tools, then compose
+        sources/         the data-source registry
+        conversations.ts persistence
+        db.ts            pooling and the read-only guard
+        llm.ts           OpenRouter client
+      types.ts           the AnswerBlock vocabulary
+      models.ts          models the composer offers
   docs/                  untouched create-turbo starter, not part of the product
 packages/
   ui/                    shared shadcn/ui primitives + the Tailwind v4 theme
   eslint-config/         shared flat ESLint configs
   typescript-config/     shared tsconfig bases
-data/                    the synthetic dataset
+data/                    the dataset, plus the app schema and read-only role
 ```
 
 Built with Next.js 16, React 19, Tailwind v4, shadcn/ui and Recharts, in a
