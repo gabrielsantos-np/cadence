@@ -1,20 +1,38 @@
-# Local stack for the synthetic streaming-market dataset.
+# Full local stack for Cadence.
 #
-#   docker compose up -d
+#   docker compose up -d --build
 #
-#   Postgres  localhost:5432   (market / postgres / postgres)
-#   Adminer   localhost:8080   browse the tables and views in a UI
+#   Cadence   http://localhost:3000   the app
+#   Adminer   http://localhost:8080   browse the dataset (server: db, user/pass: postgres)
+#   Postgres  localhost:5432          market / postgres / postgres
 #
-# schema.sql and seed_data.sql are mounted into the init directory and run
-# automatically, in that order, the first time the volume is created.
-# To reload from scratch: docker compose down -v && docker compose up -d
+# schema.sql and seed_data.sql are mounted into the Postgres init directory and
+# run automatically, in that order, the first time the volume is created.
+# To reload the dataset from scratch: docker compose down -v && docker compose up -d
 
 services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: cadence-web
+    ports:
+      - "3000:3000"
+    environment:
+      # The UI currently renders static data from apps/web/lib/data.ts and does
+      # not query Postgres yet. This is here so the wiring is one step away.
+      DATABASE_URL: postgres://postgres:postgres@db:5432/market
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
   db:
     image: postgres:16-alpine
-    container_name: analogueos-db
+    container_name: cadence-db
     environment:
       POSTGRES_USER: postgres
+      # Local development only — this database holds nothing but synthetic data.
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: market
     ports:
@@ -31,15 +49,15 @@ services:
 
   adminer:
     image: adminer:5
-    container_name: analogueos-adminer
+    container_name: cadence-adminer
     ports:
       - "8080:8080"
     environment:
       ADMINER_DEFAULT_SERVER: db
-      ADMINER_DESIGN: dracula
     depends_on:
       db:
         condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   db-data:

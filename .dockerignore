@@ -1,0 +1,21 @@
+# Never ship the host's installed modules or build output into the image —
+# they are platform-specific and would defeat layer caching.
+**/node_modules
+**/.next
+**/.turbo
+.git
+.github
+
+# Local-only files
+**/.env
+**/.env.local
+**/*.log
+.DS_Store
+
+# Not needed to build or run the app
+data
+docker-compose.yml
+Dockerfile
+.dockerignore
+README.md
+CLAUDE.md
