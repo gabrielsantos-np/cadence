@@ -1,159 +1,187 @@
-# Turborepo starter
+# Cadence
 
-This Turborepo starter is maintained by the Turborepo core team.
+**An AI market analyst that shows its work.**
 
-## Using this example
+Cadence answers questions about a streaming-subscription market and, for every
+answer, exposes exactly how it got there: elapsed time, step count, the SQL it
+wrote, the rows that came back, and the research notes it searched. Answers are
+built from typed blocks — metric tiles, findings, charts, callouts — rather than
+paragraphs of prose.
 
-Run the following command:
+The whole market is synthetic. Ten invented services, six genres, 30 months of
+data, and a set of analytical traps deliberately planted to test whether an
+analyst reasons carefully or just sounds confident.
 
-```sh
-npx create-turbo@latest
-```
+> **Status:** the UI is complete and runs against a fixed demo conversation in
+> `apps/web/lib/data.ts`. The figures shown there are real values lifted from the
+> dataset, but **the app does not query Postgres yet** — connecting the analyst
+> to live SQL is the next piece of work.
 
-## What's inside?
+---
 
-This Turborepo includes the following packages/apps:
+## Quick start
 
-### Apps and Packages
-
-- `docs`: a [Next.js](https://nextjs.org/) app
-- `web`: another [Next.js](https://nextjs.org/) app
-- `@repo/ui`: a stub React component library shared by both `web` and `docs` applications
-- `@repo/eslint-config`: `eslint` configurations (includes `eslint-config-next` and `eslint-config-prettier`)
-- `@repo/typescript-config`: `tsconfig.json`s used throughout the monorepo
-
-Each package/app is 100% [TypeScript](https://www.typescriptlang.org/).
-
-### Utilities
-
-This Turborepo has some additional tools already setup for you:
-
-- [TypeScript](https://www.typescriptlang.org/) for static type checking
-- [ESLint](https://eslint.org/) for code linting
-- [Prettier](https://prettier.io) for code formatting
-
-### Build
-
-To build all apps and packages, run the following command:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
+Everything runs in Docker:
 
 ```sh
-cd my-turborepo
-turbo build
+docker compose up -d --build
 ```
 
-Without global `turbo`, use your package manager:
+| Service | URL | Credentials |
+|---|---|---|
+| **Cadence** | http://localhost:3000 | — |
+| **Adminer** (browse the data) | http://localhost:8080 | server `db`, user/pass `postgres`, database `market` |
+| **Postgres** | `localhost:5432` | `postgres` / `postgres`, database `market` |
+
+Postgres loads `data/schema.sql` and `data/seed_data.sql` automatically the first
+time its volume is created.
 
 ```sh
-cd my-turborepo
-npx turbo build
-pnpm dlx turbo build
-pnpm exec turbo build
+docker compose logs -f web   # tail app logs
+docker compose down          # stop
+docker compose down -v       # stop and wipe the DB so the dataset reloads
 ```
 
-You can build a specific package by using a [filter](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters):
+### Local development
 
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
+For hot reload, run the app directly and leave the database in Docker:
 
 ```sh
-turbo build --filter=docs
+pnpm install
+docker compose up -d db      # optional — the UI does not query it yet
+pnpm dev                     # http://localhost:3000
 ```
 
-Without global `turbo`:
+Requires Node 18+ and pnpm 9. Stop the container first if it is holding port 3000.
 
-```sh
-npx turbo build --filter=docs
-pnpm exec turbo build --filter=docs
-pnpm exec turbo build --filter=docs
+| Command | Does |
+|---|---|
+| `pnpm dev` | Run the app with hot reload |
+| `pnpm build` | Production build of every workspace |
+| `pnpm lint` | ESLint, `--max-warnings 0` |
+| `pnpm check-types` | `tsc --noEmit` across the workspace |
+| `pnpm format` | Prettier |
+
+Scope any task to one workspace with a filter: `pnpm exec turbo dev --filter=web`.
+
+There is no test framework configured yet.
+
+---
+
+## How an answer is built
+
+Every engine response has two halves.
+
+**The receipt.** A collapsible `Worked for 2m 28s · 9 steps` pill. Expand it and
+each step opens to show what actually ran — the generated SQL, the columns and
+rows returned, or the research notes searched. Nothing is asserted without a
+visible source.
+
+**The answer.** A list of typed blocks (`AnswerBlock` in `apps/web/lib/types.ts`),
+never free prose:
+
+| Block | Carries |
+|---|---|
+| `metrics` | Four headline figures |
+| `finding` | A claim, its evidence, a confidence score, and a **so what** |
+| `callout` | An assumption to confirm, or a caveat that changes how to read the numbers |
+| `lineChart` / `barChart` | Recharts plots with crosshair tooltips and a legend |
+| `bottomLine` | The single sentence a reader would quote |
+
+Findings can be marked `setAside` — rendered muted, with the reason. A rejected
+hypothesis stays visible instead of quietly disappearing, which is usually the
+more useful signal.
+
+---
+
+## The dataset
+
+`data/` holds three files that load into any Postgres 15+ (verified on 16):
+
+| File | Contents |
+|---|---|
+| `schema.sql` | Tables, constraints, and 8 analytical views |
+| `seed_data.sql` | 1,524 rows across every table |
+| `data_dictionary.md` | Per-table reference, caveats, storylines, acceptance questions |
+
+Everything is fictional — no real company, service or franchise appears anywhere.
+Consistency is enforced by construction and verified by query: subscriber
+arithmetic balances on all 277 rows that have a predecessor, genre shares sum to
+exactly 100 across 269 service-months, and subscription revenue tracks average
+subscribers × price × months within 15%.
+
+### The traps
+
+The dataset exists to test whether an analyst **refuses correctly**, not just
+whether it answers. Three hazards are deliberate:
+
+**1. Three grains that must never be conflated.** Subscribers are service-grain.
+`genre_engagement` is *attribution* — a subscriber who watches three genres
+appears in three rows, so `engaged_subscribers` does not sum to a subscriber
+count. Revenue is annual-only, and FY2026 is a half year.
+
+**2. Bundled revenue.** Tidepool and Harborlight share a parent that reports
+their subscription revenue as one combined figure. Both rows carry the *same*
+value with `is_bundled = TRUE`. Summing them double-counts, and it inflates
+Harborlight's revenue-per-subscriber into a wrong market-leading number — the
+correct answer to "who earns most per subscriber?" is Grovehouse, and getting
+there requires noticing the flag.
+
+**3. Documented gaps.** An empty result may mean *not measured* rather than *no
+activity* — check `known_data_gaps`. Subscriber overlap between services is not
+modelled at all, so questions about it must be refused, not estimated.
+
+Five storylines are buried in the numbers for an analyst to discover — a
+challenger climbing from 8th to 3rd, an incumbent whose retention never recovers
+from two price rises, a launch that overtakes an incumbent niche player in nine
+months, a genre shrinking 25% until its most-exposed service exits, and a small
+service quietly earning the most per subscriber. `data_dictionary.md` lists the
+evidence for each.
+
+---
+
+## Layout
+
+```
+apps/
+  web/                   the Cadence UI
+    app/                 Next.js App Router
+    components/
+      trace/             the receipt — SQL, search and note disclosures
+      answer/            metric grid, callout, finding card, charts
+    lib/                 types, demo conversation, formatting
+  docs/                  untouched create-turbo starter, not part of the product
+packages/
+  ui/                    shared shadcn/ui primitives + the Tailwind v4 theme
+  eslint-config/         shared flat ESLint configs
+  typescript-config/     shared tsconfig bases
+data/                    the synthetic dataset
 ```
 
-### Develop
+Built with Next.js 16, React 19, Tailwind v4, shadcn/ui and Recharts, in a
+Turborepo workspace on pnpm.
 
-To develop all apps and packages, run the following command:
+### Conventions
 
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
+Shared UI primitives live in `packages/ui/src/components/ui/` and are used by
+every app — add them there, not per-app. The theme, including the chart palette,
+is `packages/ui/src/globals.css`.
 
-```sh
-cd my-turborepo
-turbo dev
-```
+The chart palette was **validated** for colourblind separation and contrast
+rather than chosen by eye; the first attempt failed badly (two adjacent series at
+ΔE 1.5 under deuteranopia — indistinguishable). Distinct identities use a
+two-hue categorical pair; ordered levels of one measure use a single-hue
+sequential ramp. Don't substitute unvalidated colours.
 
-Without global `turbo`, use your package manager:
+Two layout traps already paid for, both in `CLAUDE.md`:
 
-```sh
-cd my-turborepo
-npx turbo dev
-pnpm exec turbo dev
-pnpm exec turbo dev
-```
+- Never put `m-0` on a chart `<figure>`. Tailwind preflight already zeroes it, and
+  an explicit `m-0` out-cascades the parent's `space-y-*`, silently collapsing the
+  gap between stacked charts to zero.
+- Line charts need top margin, or a `ReferenceLine` label clips at the plot edge.
 
-You can develop a specific package by using a [filter](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters):
+---
 
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
+## License
 
-```sh
-turbo dev --filter=web
-```
-
-Without global `turbo`:
-
-```sh
-npx turbo dev --filter=web
-pnpm exec turbo dev --filter=web
-pnpm exec turbo dev --filter=web
-```
-
-### Remote Caching
-
-> [!TIP]
-> Vercel Remote Cache is free for all plans. Get started today at [vercel.com](https://vercel.com/signup?utm_source=remote-cache-sdk&utm_campaign=free_remote_cache).
-
-Turborepo can use a technique known as [Remote Caching](https://turborepo.dev/docs/core-concepts/remote-caching) to share cache artifacts across machines, enabling you to share build caches with your team and CI/CD pipelines.
-
-By default, Turborepo will cache locally. To enable Remote Caching you will need an account with Vercel. If you don't have an account you can [create one](https://vercel.com/signup?utm_source=turborepo-examples), then enter the following commands:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
-
-```sh
-cd my-turborepo
-turbo login
-```
-
-Without global `turbo`, use your package manager:
-
-```sh
-cd my-turborepo
-npx turbo login
-pnpm exec turbo login
-pnpm exec turbo login
-```
-
-This will authenticate the Turborepo CLI with your [Vercel account](https://vercel.com/docs/concepts/personal-accounts/overview).
-
-Next, you can link your Turborepo to your Remote Cache by running the following command from the root of your Turborepo:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
-
-```sh
-turbo link
-```
-
-Without global `turbo`:
-
-```sh
-npx turbo link
-pnpm exec turbo link
-pnpm exec turbo link
-```
-
-## Useful Links
-
-Learn more about the power of Turborepo:
-
-- [Tasks](https://turborepo.dev/docs/crafting-your-repository/running-tasks)
-- [Caching](https://turborepo.dev/docs/crafting-your-repository/caching)
-- [Remote Caching](https://turborepo.dev/docs/core-concepts/remote-caching)
-- [Filtering](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters)
-- [Configuration Options](https://turborepo.dev/docs/reference/configuration)
-- [CLI Usage](https://turborepo.dev/docs/reference/command-line-reference)
+Private, unlicensed.
