@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, Sparkles } from "lucide-react";
 import { Button } from "@repo/ui/components/ui/button";
 import { SUGGESTED_PROMPTS } from "@/lib/data";
+import { DEFAULT_MODEL, type ModelOption } from "@/lib/models";
 import type {
   AnswerBlock,
   Conversation,
@@ -22,8 +23,8 @@ const NEW_CHAT_TITLE = "New chat";
 /** One newline-delimited JSON event from /api/chat. */
 type StreamEvent =
   | { type: "conversation"; id: string; isNew: boolean }
-  | { type: "step"; step: TraceStep }
-  | { type: "answer"; blocks: AnswerBlock[] }
+  | { type: "step"; step: TraceStep; elapsedMs?: number }
+  | { type: "answer"; blocks: AnswerBlock[]; elapsedMs?: number }
   | { type: "error"; message: string }
   | { type: "done" };
 
@@ -46,6 +47,7 @@ export function ChatView({
   );
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [model, setModel] = useState<ModelOption>(DEFAULT_MODEL);
   const [loadingId, setLoadingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -114,6 +116,7 @@ export function ChatView({
           steps: [],
           revealed: 0,
           blocks: [],
+          startedAt: Date.now(),
         },
       ]);
 
@@ -130,7 +133,7 @@ export function ChatView({
         const res = await fetch("/api/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ question, conversationId }),
+          body: JSON.stringify({ question, conversationId, model: model.id }),
         });
         if (!res.ok || !res.body) {
           const detail = await res.text().catch(() => "");
@@ -167,7 +170,11 @@ export function ChatView({
               steps.push(event.step);
               patchEngine({ steps: [...steps], revealed: steps.length });
             } else if (event.type === "answer") {
-              patchEngine({ blocks: event.blocks, status: "done" });
+              patchEngine({
+                blocks: event.blocks,
+                status: "done",
+                elapsedMs: event.elapsedMs,
+              });
             } else if (event.type === "error") {
               setError(event.message);
             }
@@ -183,7 +190,7 @@ export function ChatView({
         setBusy(false);
       }
     },
-    [busy, conversationId, refreshHistory],
+    [busy, conversationId, model, refreshHistory],
   );
 
   const empty = messages.length === 0;
@@ -260,7 +267,12 @@ export function ChatView({
           </div>
         </div>
 
-        <Composer onSubmit={handleSubmit} busy={busy} />
+        <Composer
+          onSubmit={handleSubmit}
+          busy={busy}
+          model={model}
+          onModelChange={setModel}
+        />
       </div>
     </div>
   );

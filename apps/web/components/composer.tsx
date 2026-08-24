@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { ArrowUp, ChevronDown, ImagePlus } from "lucide-react";
 import { Button } from "@repo/ui/components/ui/button";
 import { Textarea } from "@repo/ui/components/ui/textarea";
+import { MODEL_OPTIONS, type ModelOption } from "@/lib/models";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -13,17 +14,18 @@ import {
   DropdownMenuTrigger,
 } from "@repo/ui/components/ui/dropdown-menu";
 
-const MODELS = ["Sonnet 5 · Medium", "Sonnet 5 · High", "Opus 5 · High"];
-
 export function Composer({
   onSubmit,
   busy,
+  model,
+  onModelChange,
 }: {
   onSubmit: (text: string) => void;
   busy: boolean;
+  model: ModelOption;
+  onModelChange: (model: ModelOption) => void;
 }) {
   const [value, setValue] = useState("");
-  const [model, setModel] = useState(MODELS[0]!);
   const ref = useRef<HTMLTextAreaElement>(null);
 
   function send() {
@@ -74,16 +76,21 @@ export function Composer({
                 size="sm"
                 className="gap-1.5 rounded-full border-line text-ink-soft"
               >
-                {model}
+                {model.label}
                 <ChevronDown className="size-3.5 text-faint" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start">
               <DropdownMenuLabel>Model</DropdownMenuLabel>
               <DropdownMenuSeparator />
-              {MODELS.map((m) => (
-                <DropdownMenuItem key={m} onSelect={() => setModel(m)}>
-                  {m}
+              {MODEL_OPTIONS.map((m) => (
+                <DropdownMenuItem
+                  key={m.id}
+                  onSelect={() => onModelChange(m)}
+                  className="flex-col items-start gap-0 py-2"
+                >
+                  <span className="font-medium">{m.label}</span>
+                  <span className="text-[12px] text-faint">{m.hint}</span>
                 </DropdownMenuItem>
               ))}
             </DropdownMenuContent>
