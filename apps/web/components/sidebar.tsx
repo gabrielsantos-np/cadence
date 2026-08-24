@@ -1,20 +1,35 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { PanelLeftClose, Quote, Search, SlidersHorizontal, SquarePen } from "lucide-react";
+import { Loader2, PanelLeftClose, Quote, Search, SlidersHorizontal, SquarePen } from "lucide-react";
 import { Button } from "@repo/ui/components/ui/button";
 import { Input } from "@repo/ui/components/ui/input";
 import { cn } from "@repo/ui/lib/utils";
-import { ACTIVE_HISTORY_ID, APP_NAME, APP_TAGLINE, HISTORY } from "@/lib/data";
+import { APP_NAME, APP_TAGLINE } from "@/lib/data";
+import type { HistoryEntry } from "@/lib/types";
 
-export function Sidebar({ onCollapse }: { onCollapse: () => void }) {
+export function Sidebar({
+  history,
+  activeId,
+  loadingId,
+  onCollapse,
+  onNewChat,
+  onSelect,
+}: {
+  history: HistoryEntry[];
+  activeId: string | null;
+  loadingId: string | null;
+  onCollapse: () => void;
+  onNewChat: () => void;
+  onSelect: (id: string) => void;
+}) {
   const [query, setQuery] = useState("");
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return HISTORY;
-    return HISTORY.filter((h) => h.title.toLowerCase().includes(q));
-  }, [query]);
+    if (!q) return history;
+    return history.filter((h) => h.title.toLowerCase().includes(q));
+  }, [query, history]);
 
   return (
     <aside className="flex h-full w-[300px] shrink-0 flex-col border-r border-line bg-white">
@@ -42,7 +57,10 @@ export function Sidebar({ onCollapse }: { onCollapse: () => void }) {
       </div>
 
       <div className="px-4 pb-3">
-        <Button className="h-11 w-full gap-2 rounded-lg bg-navy-900 text-[15px] hover:bg-navy-800">
+        <Button
+          onClick={onNewChat}
+          className="h-11 w-full gap-2 rounded-lg bg-navy-900 text-[15px] hover:bg-navy-800"
+        >
           <SquarePen className="size-[18px]" />
           New chat
         </Button>
@@ -62,34 +80,42 @@ export function Sidebar({ onCollapse }: { onCollapse: () => void }) {
 
       <nav className="scrollbar-slim min-h-0 flex-1 overflow-y-auto px-2 pb-2">
         {results.length === 0 ? (
-          <p className="px-3 py-6 text-center text-[13px] text-faint">
-            No conversations match “{query}”.
+          <p className="px-3 py-6 text-center text-[13px] leading-relaxed text-faint">
+            {history.length === 0
+              ? "No conversations yet. Ask a question to start one."
+              : `No conversations match “${query}”.`}
           </p>
         ) : (
           <ul className="space-y-0.5">
             {results.map((item) => {
-              const active = item.id === ACTIVE_HISTORY_ID;
+              const active = item.id === activeId;
               return (
                 <li key={item.id}>
                   <button
+                    onClick={() => onSelect(item.id)}
                     className={cn(
-                      "flex w-full flex-col items-start gap-0.5 rounded-lg px-3 py-2 text-left transition-colors",
+                      "flex w-full items-start gap-2 rounded-lg px-3 py-2 text-left transition-colors",
                       active ? "bg-active" : "hover:bg-hover",
                     )}
                   >
-                    <span
-                      className={cn(
-                        "line-clamp-1 text-[13.5px] leading-snug",
-                        active
-                          ? "font-semibold text-navy-800"
-                          : "text-ink-soft",
-                      )}
-                    >
-                      {item.title}
+                    <span className="min-w-0 flex-1">
+                      <span
+                        className={cn(
+                          "line-clamp-1 block text-[13.5px] leading-snug",
+                          active
+                            ? "font-semibold text-navy-800"
+                            : "text-ink-soft",
+                        )}
+                      >
+                        {item.title}
+                      </span>
+                      <span className="block text-[12px] text-faint">
+                        {item.timestamp}
+                      </span>
                     </span>
-                    <span className="text-[12px] text-faint">
-                      {item.timestamp}
-                    </span>
+                    {loadingId === item.id && (
+                      <Loader2 className="mt-0.5 size-3.5 shrink-0 animate-spin text-faint" />
+                    )}
                   </button>
                 </li>
               );
