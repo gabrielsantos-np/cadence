@@ -74,6 +74,8 @@ export function Message({ message }: { message: MessageT }) {
             steps={message.steps}
             revealed={message.revealed}
             running={running}
+            startedAt={message.startedAt}
+            elapsedMs={message.elapsedMs}
             defaultOpen={running}
           />
         </div>

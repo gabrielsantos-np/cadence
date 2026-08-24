@@ -5,6 +5,7 @@ import {
   priorTurns,
 } from "@/lib/server/conversations";
 import type { AnswerBlock, TraceStep } from "@/lib/types";
+import { isKnownModel } from "@/lib/models";
 
 export const dynamic = "force-dynamic";
 // The analyst can run for a minute or more across many queries.
@@ -13,6 +14,7 @@ export const maxDuration = 300;
 interface ChatRequest {
   question?: string;
   conversationId?: string | null;
+  model?: string;
 }
 
 /**
@@ -30,6 +32,11 @@ export async function POST(request: Request) {
     return Response.json({ error: "Invalid JSON body." }, { status: 400 });
   }
 
+  // Only ids from the published list may reach the provider — never pass an
+  // arbitrary client-supplied model string through to the API.
+  const model =
+    body.model && isKnownModel(body.model) ? body.model : undefined;
+
   const question = body.question?.trim();
   if (!question) {
     return Response.json({ error: "A question is required." }, { status: 400 });
@@ -44,6 +51,7 @@ export async function POST(request: Request) {
       try {
         // A conversation is created on the first question, not when "New chat"
         // is pressed — an empty conversation would only clutter the sidebar.
+        const runStarted = Date.now();
         let conversationId = body.conversationId ?? null;
         let isNew = false;
         if (!conversationId) {
@@ -63,10 +71,14 @@ export async function POST(request: Request) {
         // the engine turn still has to be persisted. Letting it escape leaves a
         // conversation with a user message and no reply.
         try {
-          for await (const event of runAnalyst(question, history)) {
+          for await (const event of runAnalyst(question, history, model)) {
             if (event.type === "step") {
               steps.push(event.step);
-              send({ type: "step", step: event.step });
+              send({
+              type: "step",
+              step: event.step,
+              elapsedMs: Date.now() - runStarted,
+            });
             } else if (event.type === "answer") {
               blocks = event.blocks;
             } else {
@@ -90,8 +102,9 @@ export async function POST(request: Request) {
           ];
         }
 
-        await appendMessage(conversationId, "engine", { steps, blocks });
-        send({ type: "answer", blocks });
+        const elapsedMs = Date.now() - runStarted;
+        await appendMessage(conversationId, "engine", { steps, blocks, elapsedMs });
+        send({ type: "answer", blocks, elapsedMs });
         if (failure) send({ type: "error", message: failure });
         send({ type: "done" });
       } catch (error) {

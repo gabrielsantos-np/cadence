@@ -79,6 +79,7 @@ export async function loadConversation(
       steps,
       revealed: steps.length,
       blocks: (m.payload.blocks ?? []) as AnswerBlock[],
+      elapsedMs: m.payload.elapsedMs as number | undefined,
     };
   });
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ChevronDown, ChevronRight, Clock, Loader2 } from "lucide-react";
 import {
   Collapsible,
@@ -19,16 +19,37 @@ export function WorkSummary({
   steps,
   revealed,
   running,
+  startedAt,
+  elapsedMs,
   defaultOpen = false,
 }: {
   steps: TraceStep[];
   revealed: number;
   running: boolean;
+  startedAt?: number;
+  elapsedMs?: number;
   defaultOpen?: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen);
+  const [tick, setTick] = useState(0);
   const visible = steps.slice(0, revealed);
-  const elapsed = visible.reduce((sum, step) => sum + step.durationMs, 0);
+
+  // The counter ticks here rather than in the parent so a running answer
+  // re-renders this pill once a second instead of the whole message tree.
+  useEffect(() => {
+    if (!running || startedAt === undefined) return;
+    const id = setInterval(() => setTick((t) => t + 1), 1000);
+    return () => clearInterval(id);
+  }, [running, startedAt]);
+
+  // Wall clock, not the sum of step durations — the queries take milliseconds
+  // and the elapsed time is almost entirely model latency between tool calls.
+  const elapsed =
+    running && startedAt !== undefined
+      ? Date.now() - startedAt
+      : (elapsedMs ??
+        visible.reduce((sum, step) => sum + step.durationMs, 0));
+  void tick;
 
   return (
     <Collapsible open={open} onOpenChange={setOpen}>

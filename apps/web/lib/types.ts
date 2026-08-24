@@ -139,6 +139,20 @@ export interface EngineMessage {
   /** How many steps are visible — drives the streaming reveal. */
   revealed: number;
   blocks: AnswerBlock[];
+  /**
+   * Epoch ms when this run started, set client-side on submit. Drives the live
+   * counter while the answer is still streaming.
+   */
+  startedAt?: number;
+  /**
+   * Total wall-clock duration, measured server-side. Authoritative once the run
+   * finishes, and what gets persisted.
+   *
+   * Deliberately not the sum of step durations: the queries are milliseconds,
+   * and almost all the elapsed time is model latency between tool calls. Summing
+   * steps reported "0s" through a thirty-second run.
+   */
+  elapsedMs?: number;
 }
 
 export type Message = UserMessage | EngineMessage;
