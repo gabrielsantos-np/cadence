@@ -2,8 +2,8 @@
  * Models the composer can select, as OpenRouter identifiers.
  *
  * The picker is not decorative — the chosen id is sent with the question and
- * used for that run. `OPENROUTER_MODEL` sets the server-side default for
- * requests that don't name one.
+ * used for that run. The backend keeps its own allowlist and rejects anything
+ * not on it, so this list is a UI affordance rather than a security boundary.
  */
 export interface ModelOption {
   id: string;
@@ -31,7 +31,3 @@ export const MODEL_OPTIONS: ModelOption[] = [
 
 export const DEFAULT_MODEL = MODEL_OPTIONS[0]!;
 
-/** Only ids in the list above may reach the API. */
-export function isKnownModel(id: string): boolean {
-  return MODEL_OPTIONS.some((m) => m.id === id);
-}

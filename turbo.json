@@ -32,10 +32,6 @@
     }
   },
   "globalEnv": [
-    "DATABASE_URL",
-    "ANALYST_DATABASE_URL",
-    "OPENROUTER_API_KEY",
-    "OPENROUTER_MODEL",
     "NEXT_PUBLIC_API_BASE_URL",
     "PORT"
   ]

@@ -1,14 +1,14 @@
-# Full local stack for Cadence.
+# The Cadence frontend.
 #
-#   docker compose up -d --build
+#   docker compose up -d --build     →  http://localhost:3000
 #
-#   Cadence   http://localhost:3000   the app
-#   Adminer   http://localhost:8080   browse the dataset (server: db, user/pass: postgres)
-#   Postgres  localhost:5432          market / postgres / postgres
+# The database and the API live in cadence-backend — start that stack first:
 #
-# schema.sql and seed_data.sql are mounted into the Postgres init directory and
-# run automatically, in that order, the first time the volume is created.
-# To reload the dataset from scratch: docker compose down -v && docker compose up -d
+#   cd ../cadence-backend && docker compose up -d && make dev
+#
+# `host.docker.internal` lets this container reach a backend running on the
+# host. If you put both stacks on one Docker network instead, point
+# NEXT_PUBLIC_API_BASE_URL at the backend service name.
 
 services:
   web:
@@ -19,49 +19,9 @@ services:
     ports:
       - "3000:3000"
     environment:
-      # Two connections, deliberately: the app owns conversation storage,
-      # the analyst gets a role that can only read market data.
-      DATABASE_URL: postgres://postgres:postgres@db:5432/market
-      ANALYST_DATABASE_URL: postgres://analyst_ro:analyst_ro@db:5432/market
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
-      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-anthropic/claude-opus-5}
-    depends_on:
-      db:
-        condition: service_healthy
+      # Baked in at build time by Next.js — a NEXT_PUBLIC_ var is inlined into
+      # the client bundle, so changing it needs a rebuild, not just a restart.
+      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://host.docker.internal:8000}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     restart: unless-stopped
-
-  db:
-    image: postgres:16-alpine
-    container_name: cadence-db
-    environment:
-      POSTGRES_USER: postgres
-      # Local development only — this database holds nothing but synthetic data.
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: market
-    ports:
-      - "5432:5432"
-    volumes:
-      - ./data/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
-      - ./data/seed_data.sql:/docker-entrypoint-initdb.d/02-seed_data.sql:ro
-      - ./data/app_schema.sql:/docker-entrypoint-initdb.d/03-app_schema.sql:ro
-      - db-data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d market"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
-  adminer:
-    image: adminer:5
-    container_name: cadence-adminer
-    ports:
-      - "8080:8080"
-    environment:
-      ADMINER_DEFAULT_SERVER: db
-    depends_on:
-      db:
-        condition: service_healthy
-    restart: unless-stopped
-
-volumes:
-  db-data:
