@@ -7,151 +7,112 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Package manager is **pnpm 9** (enforced via `packageManager`). Turborepo orchestrates all tasks.
 
 ```sh
-pnpm install              # install all workspaces
-pnpm dev                  # run web (:3000) and docs (:3001) concurrently
-pnpm build                # build all apps/packages
-pnpm lint                 # eslint across all workspaces, --max-warnings 0
-pnpm check-types          # next typegen + tsc --noEmit across all workspaces
-pnpm format               # prettier --write on **/*.{ts,tsx,md}
+pnpm install
+pnpm dev                  # http://localhost:3000
+pnpm build
+pnpm lint                 # eslint, --max-warnings 0
+pnpm check-types          # tsc --noEmit
+pnpm format               # prettier
 ```
 
-Scope a task to one workspace with a Turbo filter (`web`, `docs`, `@repo/ui`):
+Scope to one workspace with a filter: `pnpm exec turbo dev --filter=web`.
+
+**The backend must be running or this app shows nothing.** It lives in a separate
+repo — start it first:
 
 ```sh
-pnpm exec turbo dev --filter=web
-pnpm exec turbo build --filter=docs
-pnpm exec turbo check-types --filter=@repo/ui
+cd ../cadence-backend && docker compose up -d && make dev   # FastAPI on :8000
 ```
 
-Run the stack (Postgres loads `data/*.sql` automatically on first boot):
-
-```sh
-cp .env.example apps/web/.env.local   # add OPENROUTER_API_KEY
-docker compose up -d db               # or `up -d` for the whole stack
-pnpm dev
-```
-
-Loading the dataset by hand instead — order matters, schema first:
-
-```sh
-psql -d market -v ON_ERROR_STOP=1 -f data/schema.sql
-psql -d market -v ON_ERROR_STOP=1 -f data/seed_data.sql
-psql -d market -v ON_ERROR_STOP=1 -f data/app_schema.sql
-```
-
-**There is no test framework configured.** No test runner, config, or test files exist yet — adding one requires choosing and wiring it up (and adding a `test` task to `turbo.json`).
-
-## Architecture
-
-Turborepo monorepo; workspaces are `apps/*` and `packages/*` (`pnpm-workspace.yaml`).
-
-- `apps/web` — Next.js 16 App Router app, port 3000
-- `apps/docs` — Next.js 16 App Router app, port 3001
-- `packages/ui` (`@repo/ui`) — shared React component library
-- `packages/eslint-config` (`@repo/eslint-config`) — shared flat ESLint configs
-- `packages/typescript-config` (`@repo/typescript-config`) — shared tsconfig bases
-
-Internal packages are referenced as `workspace:*` and are `private`, never published.
-
-### `@repo/ui` is unbundled source
-
-There is no build step for `@repo/ui`. Its `exports` map is `"./*": "./src/*.tsx"`, so each component file is imported directly by path and transpiled by the consuming Next.js app:
-
-```ts
-import { Button } from "@repo/ui/button";   // -> packages/ui/src/button.tsx
-```
-
-Adding a component means adding `packages/ui/src/<name>.tsx` — no barrel file or export list to update. A component using hooks or browser APIs needs its own `"use client"` directive, since it is compiled inside the app's Server Component graph (see `src/button.tsx`).
-
-`packages/ui/package.json` has a `generate:component` script (`turbo gen react-component`), but no `turbo/generators` config exists in the repo, so it will fail until a generator is added.
-
-### Config inheritance
-
-TypeScript: `packages/typescript-config/base.json` sets the strict baseline (`strict`, `noUncheckedIndexedAccess`, ES2022, NodeNext). `nextjs.json` and `react-library.json` extend it. Apps extend `nextjs.json`; `@repo/ui` extends `react-library.json`. Change compiler options in the shared bases, not per-workspace, unless the override is genuinely app-specific.
-
-ESLint: flat config only. `base.js` is the shared root (js recommended, typescript-eslint, prettier, `turbo/no-undeclared-env-vars`, and `eslint-plugin-only-warn`). Apps use `nextJsConfig` from `@repo/eslint-config/next-js`; `@repo/ui` uses `config` from `@repo/eslint-config/react-internal`.
-
-Note the interaction: `eslint-plugin-only-warn` downgrades every rule to a warning, but all `lint` scripts run with `--max-warnings 0`. So violations still fail the lint task — the plugin only changes how they are reported.
-
-### Turbo task graph
-
-`turbo.json` defines `build`, `lint`, `check-types` (each `dependsOn: ["^build"]`-style topological ordering) and `dev` (`cache: false`, `persistent: true`). `build` includes `.env*` in its cache inputs, so env changes invalidate the cache. New tasks must be registered in `turbo.json` to run through the root scripts.
+**There is no test framework configured.** No runner, config, or test files exist —
+adding one means choosing and wiring it up, plus a `test` task in `turbo.json`.
 
 ## What this repo is
 
-**Cadence** — an AI market analyst prototype for a fictional streaming-subscription
-market. Two halves:
+The **frontend only** for Cadence, an AI market analyst. The analyst, the
+database, the dataset and the model credential all live in `cadence-backend`
+(Python/FastAPI). This repo renders answers and traces; it holds no database
+connection and no provider key.
 
-- **`apps/web`** — the Cadence chat UI (port 3000). The analyst writes its own SQL,
-  runs it, and composes the answer from the results. Every answer shows its work:
-  measured durations, the SQL, and the rows returned. Answers are typed blocks, not
-  prose — see `AnswerBlock` in `apps/web/lib/types.ts`.
+- `apps/web` — the Cadence UI. `app/` has **no route handlers**; all data comes
+  over HTTP from the backend.
+- `apps/docs` — untouched `create-turbo` starter, not part of the product.
+- `packages/ui` — shared shadcn/ui primitives + the Tailwind v4 theme.
+- `packages/eslint-config`, `packages/typescript-config` — shared configs.
 
-  Server code lives in `apps/web/lib/server/`:
-  `analyst.ts` (the two-pass loop: gather with tools, then compose),
-  `sources/` (the data-source registry),
-  `conversations.ts` (persistence),
-  `db.ts` (pooling + the read-only guard),
-  `llm.ts` (OpenRouter, OpenAI-compatible).
-  Routes: `app/api/chat` streams NDJSON; `app/api/conversations` lists and loads.
-- **`data/`** — a fully synthetic Postgres dataset (`schema.sql`, `seed_data.sql`,
-  `data_dictionary.md`) covering ten invented services over Jan 2024 – Jun 2026.
-  Verified to load on Postgres 15+.
+### Configuration
 
-`apps/docs` is still the untouched `create-turbo` starter page and is not part of the
-product.
+One variable: `NEXT_PUBLIC_API_BASE_URL`. Because it is `NEXT_PUBLIC_`, Next.js
+inlines it into the client bundle at build time — changing it in a container
+requires a rebuild, not a restart.
 
-### Working with the dataset
+Do **not** reintroduce `DATABASE_URL`, `ANALYST_DATABASE_URL`, or an LLM API key
+here. If a task seems to need one, the work belongs in the backend.
 
-Read `data/data_dictionary.md` before writing queries — it lists expected answers for
-a set of acceptance questions. Three traps are deliberate:
+### Talking to the backend
 
-1. **Three grains that must never be conflated.** Subscribers are service-grain;
-   `genre_engagement` is attribution (a subscriber watching three genres appears in
-   three rows, so `engaged_subscribers` does *not* sum to subscriber counts); revenue
-   is annual-only, and FY2026 is a half year.
-2. **The bundled-revenue trap.** Tidepool and Harborlight share a parent that reports
-   subscription revenue as one combined figure; both rows carry the same value with
-   `is_bundled = TRUE`. Summing them double-counts, and it inflates Harborlight's
-   revenue-per-subscriber into a wrong market-leading number.
-3. **Documented gaps.** An empty result may mean "not measured", not "no activity" —
-   check `known_data_gaps`. Subscriber overlap is not modelled anywhere.
+`lib/api.ts` resolves the base URL. `apiUrl()` is for the browser;
+`serverApiUrl()` is for Server Components, which cannot fetch a relative URL.
 
-### The analyst
+`lib/stream.ts` reads the chat stream and understands **both** newline-delimited
+JSON and Server-Sent Events. The dual support is what allowed the backend to move
+from TypeScript to Python without touching the components; the Python service
+uses SSE. Don't collapse it to one format without checking what the backend
+actually emits.
 
-Two model calls per question: a tool loop that gathers evidence, then a composition
-pass that shapes it into blocks. Keep them separate — merging them makes the
-gathering step worse at deciding what to query next.
+Server Components fetch the app's own API rather than importing data functions —
+that indirection is what makes the backend relocatable, so keep it.
 
-**The security boundary is Postgres, not the app.** The analyst writes its own SQL,
-so `analyst_ro` is granted `SELECT` on market data and nothing else: writes and DDL
-fail as read-only violations, `app.*` is `permission denied` (a prompt-injected query
-cannot read chat history), and a 15s statement timeout applies at the role level. The
-validator in `db.ts` is defence in depth — never the only check. Do not hand the
-analyst a connection with wider privileges to "make a query work"; fix the query.
+## The cross-repo contract
 
-**Adding a source** is two steps: a module in `lib/server/sources/` exporting a
-`SqlSource` or `DocumentSource`, then a line in `sources/index.ts`. Tool schemas, the
-source enum, and the prompt's schema context all derive from that array. Each SQL
-source supplies a *curated* schema description including its traps — an
-`information_schema` dump omits exactly the things that cause wrong answers. At three
-or more SQL sources, add a routing call before the loop; below three it costs more
-than it saves. Sources cannot be joined in SQL.
+Three things must agree with `cadence-backend`, and **nothing enforces them at
+build time**:
 
-**Failures must still persist.** A model or network error is caught around the
-analyst loop so the engine turn is written either way — letting it escape leaves a
-conversation with a user message and no reply.
+1. **`AnswerBlock` shapes** (`apps/web/lib/types.ts`). The backend's prompt
+   defines them in prose; `components/answer/` implements them. A new block type
+   needs a change in both repos, or the backend emits something that renders as
+   nothing — `message.tsx`'s switch has no `default`, so an unknown block type
+   fails silently.
+2. **Chart colour tokens and accent keys.** The backend emits
+   `var(--color-chart-1)` and `navy`/`green`/`violet`/`blue`/`amber`/`gray`;
+   those are defined in `packages/ui/src/globals.css` and mapped in
+   `components/answer/finding-card.tsx`.
+3. **Stream event names** — `conversation`, `step`, `answer`, `error`, `done` —
+   and the endpoint shapes: `GET /api/conversations`,
+   `GET /api/conversations/{id}` (path param, not `?id=`), `POST /api/chat`.
 
-### UI conventions
+## UI conventions
 
-shadcn/ui primitives live in `packages/ui/src/components/ui/` and are shared, not
-per-app. The Tailwind v4 theme — brand ramp, accents, and the chart palette — is in
-`packages/ui/src/globals.css`.
+shadcn/ui primitives live in `packages/ui/src/components/ui/` and are shared by
+every app — add them there, not per-app. The theme, including the chart palette,
+is `packages/ui/src/globals.css`.
 
-The chart palette there was validated for colorblind separation and contrast; do not
-substitute unvalidated colours. Charts use Recharts. Two gotchas already paid for:
+The chart palette was validated for colourblind separation and contrast rather
+than chosen by eye; the first attempt failed badly (two adjacent series at ΔE 1.5
+under deuteranopia). Distinct identities use a two-hue categorical pair; ordered
+levels of one measure use a single-hue sequential ramp. Don't substitute
+unvalidated colours.
 
-- Do **not** put `m-0` on a chart `<figure>`. Tailwind preflight already zeroes it,
-  and an explicit `m-0` out-cascades the parent's `space-y-*`, collapsing the gap
-  between stacked charts to zero.
-- Give line charts enough top margin for a `ReferenceLine` label, or it clips.
+Two layout traps already paid for:
+
+- Never put `m-0` on a chart `<figure>`. Tailwind preflight already zeroes it, and
+  an explicit `m-0` out-cascades the parent's `space-y-*`, silently collapsing the
+  gap between stacked charts to zero.
+- Line charts need top margin, or a `ReferenceLine` label clips at the plot edge.
+
+The trace pill reports **wall-clock** time from the backend. Per-step durations
+are query times — milliseconds — so summing them reported "0s" through a
+thirty-second run. Keep the two distinct.
+
+## Config inheritance
+
+TypeScript: `packages/typescript-config/base.json` sets the strict baseline
+(`strict`, `noUncheckedIndexedAccess`, ES2022). Apps extend `nextjs.json`;
+`@repo/ui` extends `react-library.json`. Change options in the shared bases.
+
+ESLint: flat config only. Apps use `nextJsConfig` from
+`@repo/eslint-config/next-js`; `@repo/ui` uses `react-internal`.
+
+Note the interaction: `eslint-plugin-only-warn` downgrades every rule to a
+warning, but `lint` runs with `--max-warnings 0`. Violations still fail the task —
+the plugin only changes how they're reported.
