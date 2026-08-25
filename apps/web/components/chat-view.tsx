@@ -6,27 +6,20 @@ import { Button } from "@repo/ui/components/ui/button";
 import { SUGGESTED_PROMPTS } from "@/lib/data";
 import { DEFAULT_MODEL, type ModelOption } from "@/lib/models";
 import type {
-  AnswerBlock,
   Conversation,
   EngineMessage,
   HistoryEntry,
   Message,
   TraceStep,
 } from "@/lib/types";
+import { apiUrl } from "@/lib/api";
+import { readChatStream } from "@/lib/stream";
 import { Sidebar } from "./sidebar";
 import { TopBar } from "./top-bar";
 import { Composer } from "./composer";
 import { Message as MessageRow } from "./message";
 
 const NEW_CHAT_TITLE = "New chat";
-
-/** One newline-delimited JSON event from /api/chat. */
-type StreamEvent =
-  | { type: "conversation"; id: string; isNew: boolean }
-  | { type: "step"; step: TraceStep; elapsedMs?: number }
-  | { type: "answer"; blocks: AnswerBlock[]; elapsedMs?: number }
-  | { type: "error"; message: string }
-  | { type: "done" };
 
 export function ChatView({
   initialHistory,
@@ -61,7 +54,7 @@ export function ChatView({
 
   const refreshHistory = useCallback(async () => {
     try {
-      const res = await fetch("/api/conversations");
+      const res = await fetch(apiUrl("/api/conversations"));
       if (!res.ok) return;
       const data = (await res.json()) as { conversations: HistoryEntry[] };
       setHistory(data.conversations);
@@ -84,7 +77,7 @@ export function ChatView({
       setLoadingId(id);
       setError(null);
       try {
-        const res = await fetch(`/api/conversations?id=${id}`);
+        const res = await fetch(apiUrl(`/api/conversations/${id}`));
         if (!res.ok) throw new Error("Could not load that conversation.");
         const conversation = (await res.json()) as Conversation;
         setConversationId(conversation.id);
@@ -130,7 +123,7 @@ export function ChatView({
         );
 
       try {
-        const res = await fetch("/api/chat", {
+        const res = await fetch(apiUrl("/api/chat"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ question, conversationId, model: model.id }),
@@ -140,44 +133,23 @@ export function ChatView({
           throw new Error(detail || `Request failed (${res.status}).`);
         }
 
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
         const steps: TraceStep[] = [];
 
-        // Newline-delimited JSON: a chunk can split a line, so keep the
-        // remainder in the buffer until its newline arrives.
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split("\n");
-          buffer = lines.pop() ?? "";
-
-          for (const line of lines) {
-            if (!line.trim()) continue;
-            let event: StreamEvent;
-            try {
-              event = JSON.parse(line) as StreamEvent;
-            } catch {
-              continue;
-            }
-
-            if (event.type === "conversation") {
-              setConversationId(event.id);
-              if (event.isNew) void refreshHistory();
-            } else if (event.type === "step") {
-              steps.push(event.step);
-              patchEngine({ steps: [...steps], revealed: steps.length });
-            } else if (event.type === "answer") {
-              patchEngine({
-                blocks: event.blocks,
-                status: "done",
-                elapsedMs: event.elapsedMs,
-              });
-            } else if (event.type === "error") {
-              setError(event.message);
-            }
+        for await (const event of readChatStream(res)) {
+          if (event.type === "conversation") {
+            setConversationId(event.id);
+            if (event.isNew) void refreshHistory();
+          } else if (event.type === "step") {
+            steps.push(event.step);
+            patchEngine({ steps: [...steps], revealed: steps.length });
+          } else if (event.type === "answer") {
+            patchEngine({
+              blocks: event.blocks,
+              status: "done",
+              elapsedMs: event.elapsedMs,
+            });
+          } else if (event.type === "error") {
+            setError(event.message);
           }
         }
 

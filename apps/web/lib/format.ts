@@ -14,3 +14,21 @@ export function formatRowCount(n: number): string {
 export function formatMillions(value: number): string {
   return value.toLocaleString("en-US");
 }
+
+/**
+ * "Tue, 2:25pm" — the sidebar's timestamp style.
+ *
+ * The API sends ISO-8601; rendering it for a human happens here because only
+ * the browser knows the viewer's locale and timezone. Callers should set
+ * suppressHydrationWarning, since the server renders this in its own timezone.
+ */
+export function formatStamp(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const day = date.toLocaleDateString("en-US", { weekday: "short" });
+  const time = date
+    .toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
+    .toLowerCase()
+    .replace(" ", "");
+  return `${day}, ${time}`;
+}

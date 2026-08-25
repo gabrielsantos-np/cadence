@@ -1,7 +1,16 @@
 "use client";
 
+import { formatStamp } from "@/lib/format";
+
 import { useMemo, useState } from "react";
-import { Loader2, PanelLeftClose, Quote, Search, SlidersHorizontal, SquarePen } from "lucide-react";
+import {
+  Loader2,
+  PanelLeftClose,
+  Quote,
+  Search,
+  SlidersHorizontal,
+  SquarePen,
+} from "lucide-react";
 import { Button } from "@repo/ui/components/ui/button";
 import { Input } from "@repo/ui/components/ui/input";
 import { cn } from "@repo/ui/lib/utils";
@@ -109,8 +118,11 @@ export function Sidebar({
                       >
                         {item.title}
                       </span>
-                      <span className="block text-[12px] text-faint">
-                        {item.timestamp}
+                      <span
+                        className="block text-[12px] text-faint"
+                        suppressHydrationWarning
+                      >
+                        {formatStamp(item.timestamp)}
                       </span>
                     </span>
                     {loadingId === item.id && (
