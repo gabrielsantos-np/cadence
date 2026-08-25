@@ -36,7 +36,6 @@ connection and no provider key.
 
 - `apps/web` — the Cadence UI. `app/` has **no route handlers**; all data comes
   over HTTP from the backend.
-- `apps/docs` — untouched `create-turbo` starter, not part of the product.
 - `packages/ui` — shared shadcn/ui primitives + the Tailwind v4 theme.
 - `packages/eslint-config`, `packages/typescript-config` — shared configs.
 

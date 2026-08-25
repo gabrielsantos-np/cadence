@@ -99,7 +99,6 @@ apps/
       stream.ts            reads the chat stream (NDJSON and SSE)
       types.ts             the AnswerBlock vocabulary — the wire contract
       models.ts            models the composer offers
-  docs/                    untouched create-turbo starter, not part of the product
 packages/
   ui/                      shared shadcn/ui primitives + the Tailwind v4 theme
   eslint-config/           shared flat ESLint configs
