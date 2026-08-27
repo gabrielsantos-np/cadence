@@ -32,13 +32,13 @@ pnpm dev                      # http://localhost:3000
 
 Requires Node 18+ and pnpm 9.
 
-| Command | Does |
-|---|---|
-| `pnpm dev` | Run with hot reload |
-| `pnpm build` | Production build |
-| `pnpm lint` | ESLint, `--max-warnings 0` |
-| `pnpm check-types` | `tsc --noEmit` |
-| `pnpm format` | Prettier |
+| Command            | Does                       |
+| ------------------ | -------------------------- |
+| `pnpm dev`         | Run with hot reload        |
+| `pnpm build`       | Production build           |
+| `pnpm lint`        | ESLint, `--max-warnings 0` |
+| `pnpm check-types` | `tsc --noEmit`             |
+| `pnpm format`      | Prettier                   |
 
 There is no test framework configured yet.
 
@@ -71,13 +71,13 @@ from TypeScript to Python without the components noticing.
 
 ### How an answer is built
 
-| Block | Carries |
-|---|---|
-| `metrics` | Four headline figures |
-| `finding` | A claim, its evidence, a confidence score, and a **so what** |
-| `callout` | An assumption to confirm, or a caveat that changes how to read the numbers |
-| `lineChart` / `barChart` | Recharts plots with crosshair tooltips and a legend |
-| `bottomLine` | The single sentence a reader would quote |
+| Block                    | Carries                                                                    |
+| ------------------------ | -------------------------------------------------------------------------- |
+| `metrics`                | Four headline figures                                                      |
+| `finding`                | A claim, its evidence, a confidence score, and a **so what**               |
+| `callout`                | An assumption to confirm, or a caveat that changes how to read the numbers |
+| `lineChart` / `barChart` | Recharts plots with crosshair tooltips and a legend                        |
+| `bottomLine`             | The single sentence a reader would quote                                   |
 
 Findings can be marked `setAside` — rendered muted, with the reason. A rejected
 hypothesis stays visible instead of quietly disappearing, which is usually the
