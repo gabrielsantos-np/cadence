@@ -140,9 +140,3 @@ them at build time:
 3. **The stream event names** — `conversation`, `step`, `answer`, `error`, `done`.
 
 When one changes, change both.
-
----
-
-## License
-
-Private, unlicensed.
