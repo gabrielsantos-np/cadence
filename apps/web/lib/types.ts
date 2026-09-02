@@ -27,6 +27,9 @@ export interface SearchStep {
   label: string;
   durationMs: number;
   query: string;
+  /** Which document source answered — "Market research corpus" or the curated
+   *  notes. Absent on traces from before the field existed. */
+  source?: string;
   results: SearchResult[];
 }
 
@@ -42,6 +45,9 @@ export interface NoteStep {
   id: string;
   kind: "note";
   label: string;
+  /** What this step was. Composing the answer and retrying a failed call are
+   *  both "not a query and not a search" but mean opposite things. */
+  outcome?: "composed" | "retry";
   durationMs: number;
   detail: string;
 }

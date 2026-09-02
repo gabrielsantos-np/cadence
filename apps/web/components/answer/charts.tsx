@@ -123,6 +123,28 @@ function makeTooltip(series: ChartSeries[], unit: string, xLabel: string) {
   return ChartTooltip;
 }
 
+/**
+ * Axis ticks, shortened so they fit.
+ *
+ * Subscriber counts and ledger totals run to eight or nine digits, and the raw
+ * value overflowed a 54px axis — the leading digits were clipped and the
+ * rotated axis title collided with what was left, so "22000000" rendered as
+ * "2000000" sitting above "6500000". Values below a thousand are untouched,
+ * because percentages and CSAT scores are already short and compacting them
+ * would lose precision that matters.
+ */
+function compactTick(value: number): string {
+  const magnitude = Math.abs(value);
+  if (magnitude >= 1e9) return `${trimZero(value / 1e9)}bn`;
+  if (magnitude >= 1e6) return `${trimZero(value / 1e6)}m`;
+  if (magnitude >= 1e3) return `${trimZero(value / 1e3)}k`;
+  return String(value);
+}
+
+function trimZero(n: number): string {
+  return n.toFixed(1).replace(/\.0$/, "");
+}
+
 export function LineChartCard({ chart }: { chart: LineChartSpec }) {
   const unit = chart.unit ?? "";
   const ChartTooltip = makeTooltip(chart.series, unit, chart.xLabel);
@@ -151,9 +173,10 @@ export function LineChartCard({ chart }: { chart: LineChartSpec }) {
         />
         <YAxis
           tick={AXIS}
+          tickFormatter={compactTick}
           tickLine={false}
           axisLine={false}
-          width={54}
+          width={62}
           label={{
             value: chart.yLabel,
             angle: -90,
@@ -216,9 +239,10 @@ export function BarChartCard({ chart }: { chart: BarChartSpec }) {
         />
         <YAxis
           tick={AXIS}
+          tickFormatter={compactTick}
           tickLine={false}
           axisLine={false}
-          width={54}
+          width={62}
           label={{
             value: chart.yLabel,
             angle: -90,
